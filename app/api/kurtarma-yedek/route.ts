@@ -10,12 +10,14 @@ const endpoints={
   trafo:"https://balikesir-trafo-degisimi.vercel.app/api/sunucu-yedek",
   scada:"https://scada-saha-kontrol-vercel.vercel.app/api/backup",
   teyit:"https://goruntulu-teyit-v1.vercel.app/api/backup",
+  portal:"https://sistem-isletme-portal.vercel.app/api/yedekle",
 } as const;
 type AppKey=keyof typeof endpoints;
 
 function fail(error:string,status=400){return NextResponse.json({ok:false,error},{status,headers:{"Cache-Control":"no-store"}})}
 function bearer(req:NextRequest){const value=req.headers.get("authorization")||"";return value.startsWith("Bearer ")?value.slice(7).trim():""}
 function appKey(value:unknown):AppKey|null{return typeof value==="string"&&value in endpoints?value as AppKey:null}
+function portalSecret(){return (process.env.PORTAL_CRON_SECRET||process.env.PORTAL_ADMIN_SECRET||"").trim()}
 
 async function requireAdmin(req:NextRequest){
   const token=bearer(req);if(!token)throw Object.assign(new Error("Admin oturumu gerekli."),{status:401});
@@ -29,15 +31,17 @@ async function requireAdmin(req:NextRequest){
   return {token,email:String(rows[0]?.email||user.email||"")};
 }
 
-async function callApp(app:AppKey,token:string,init:RequestInit={}){
+async function callApp(app:AppKey,token:string,init:RequestInit={},query=""){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),55000);
+  const authToken=app==="portal"?portalSecret():token;
+  if(app==="portal"&&!authToken)throw Object.assign(new Error("PORTAL_CRON_SECRET ortam değişkeni tanımlı değil."),{status:500});
   try{
-    const response=await fetch(endpoints[app],{
+    const response=await fetch(`${endpoints[app]}${query}`,{
       ...init,
       cache:"no-store",
       signal:controller.signal,
-      headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json",...(init.headers||{})}
+      headers:{Authorization:`Bearer ${authToken}`,"Content-Type":"application/json",...(init.headers||{})}
     });
     const data=await response.json().catch(()=>({error:"Uygulama geçersiz cevap verdi."}));
     if(!response.ok)throw Object.assign(new Error(String(data?.error||"Yedek servisi işlemi reddetti.")),{status:response.status});
@@ -50,7 +54,7 @@ export async function GET(req:NextRequest){
     const admin=await requireAdmin(req);
     const app=appKey(new URL(req.url).searchParams.get("app"));
     if(!app)return fail("Geçerli bir uygulama seçilmedi.");
-    const data=await callApp(app,admin.token);
+    const data=await callApp(app,admin.token,{},app==="portal"?"?mode=list":"");
     return NextResponse.json({ok:true,app,backups:Array.isArray(data?.backups)?data.backups:[],count:Number(data?.count||0),retention:Number(data?.retention||0)},{headers:{"Cache-Control":"no-store"}});
   }catch(error:any){return fail(error?.message||"Yedek listesi alınamadı.",Number(error?.status)||500)}
 }
