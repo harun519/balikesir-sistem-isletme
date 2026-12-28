@@ -1,7 +1,7 @@
-export type AccountTarget='shared'|'teyit';
+export type AccountTarget='shared'|'teyit'|'portal';
 export type PasswordAccount={target:AccountTarget;id:string;email:string};
 export type PasswordResult={updated:PasswordAccount[];failed:{account:PasswordAccount;error:string}[]};
-export const accountLabel=(target:AccountTarget)=>target==='shared'?'Trafo / SCADA':'Görüntülü Teyit';
+export const accountLabel=(target:AccountTarget)=>target==='shared'?'Trafo / SCADA':target==='teyit'?'Görüntülü Teyit':'Sistem İşletme Portalı';
 
 // Password changes are separate from role updates and never create an account.
 export async function updateAccountPasswords(accounts:PasswordAccount[],password:string,tokens:Record<AccountTarget,string>):Promise<PasswordResult>{
